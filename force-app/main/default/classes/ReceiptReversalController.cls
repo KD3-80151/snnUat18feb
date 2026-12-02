@@ -1,4 +1,4 @@
-public with sharing class ReceiptReversalController {
+public without sharing class ReceiptReversalController {
     public class receiptWrapper {
         @AuraEnabled public List<Receipt__c> relatedReceipts { get; set; }
         @AuraEnabled public String clientName { get; set; }
@@ -7,8 +7,9 @@ public with sharing class ReceiptReversalController {
     public static receiptWrapper getRelReceipts(String unitId){
         System.debug('Received Unit Id: ' + unitId);
         receiptWrapper wrapper = new receiptWrapper();
+        wrapper.relatedReceipts = new List<Receipt__c>();
         if(String.isEmpty(unitId)){
-            return null;
+            return wrapper;
         }else{
             try{
                 List<Receipt__c> relatedReceipts = [SELECT Id, Name, Receipt_Date__c, Amount__c, Bank__c, Cheque_Number__c, Cheque_Date__c, Receipt_Number__c, Opportunity__c, Opportunity__r.Unit__c, Demand_Letter__c, Status__c FROM Receipt__c WHERE Opportunity__r.Unit__c = :unitId AND Mode_Of_Payment__c = 'Cheque' AND Type__c = 'Tax Invoice' AND Approval_Status__c = 'Approved' AND Status__c NOT IN ('Bounced/Cancelled', 'Represent') order by Name];
@@ -26,7 +27,7 @@ public with sharing class ReceiptReversalController {
             }
             catch(Exception e){
                 System.debug('Error while fetching receipts: ' + e.getMessage() + 'at line: ' + e.getLineNumber());
-                return null;
+                return wrapper;
             }
         }
     }

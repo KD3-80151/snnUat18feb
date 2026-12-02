@@ -457,7 +457,7 @@ public class siteVisitFormControllerTest {
         User u = makeUser('svconv');
         Lead l = makeLead(pr, 'conv@example.com', '9000000004');
         Test.startTest();
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000004'), l.Id, null, u.Id, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000004'), l.Id, null, u.Id, pr.Id, null, null);
         siteVisitFormController.leadAndOppWrapper res = siteVisitFormController.getLeadRecords('9000000004');
         Test.stopTest();
         System.assertNotEquals(null, res);
@@ -479,7 +479,7 @@ public class siteVisitFormControllerTest {
         User u = makeUser('svins1');
         Lead l = makeLead(pr, 'ins1@example.com', '9000000005');
         Test.startTest();
-        String res = siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000005'), l.Id, '', u.Id, pr.Id);
+        String res = siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000005'), l.Id, '', u.Id, pr.Id, null, null);
         Test.stopTest();
         System.assertNotEquals(null, res);
         System.assertEquals(1, [SELECT COUNT() FROM Lead WHERE Id = :l.Id AND IsConverted = true]);
@@ -493,7 +493,7 @@ public class siteVisitFormControllerTest {
         // the Lead flow creates the first follow-up task on the Lead under its default owner
         insert new Task(Subject = 'Take First Follow Up with Customer - Within 4 Hours', WhoId = l.Id, OwnerId = UserInfo.getUserId(), Status = 'Open');
         Test.startTest();
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000015'), l.Id, '', u.Id, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000015'), l.Id, '', u.Id, pr.Id, null, null);
         Test.stopTest();
         Id oppId = [SELECT ConvertedOpportunityId FROM Lead WHERE Id = :l.Id].ConvertedOpportunityId;
         Opportunity opp = [SELECT OwnerId, Sales_Team_Member__c FROM Opportunity WHERE Id = :oppId];
@@ -543,7 +543,7 @@ public class siteVisitFormControllerTest {
         insert new Assignment_Group_Member__c(Assignment_Group__c = grp.Id, Group_Member__c = u.Id, Assignment_Id__c = 1, Active__c = true);
         Lead l = makeLead(pr, 'ins2@example.com', '9000000006');
         Test.startTest();
-        String res = siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000006'), l.Id, null, null, null);
+        String res = siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000006'), l.Id, null, null, null, null, null);
         Test.stopTest();
         System.assertNotEquals(null, res);
     }
@@ -554,7 +554,7 @@ public class siteVisitFormControllerTest {
         User u = makeUser('svins3');
         Opportunity o = makeOpp(pr, '9000000007');
         Test.startTest();
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000007'), null, o.Id, u.Id, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000007'), null, o.Id, u.Id, pr.Id, null, null);
         Test.stopTest();
         System.assertEquals(1, [SELECT COUNT() FROM Opportunity WHERE AccountId = :o.AccountId]);
         Opportunity updated = [SELECT OwnerId, Sales_Team_Member__c FROM Opportunity WHERE Id = :o.Id];
@@ -569,7 +569,7 @@ public class siteVisitFormControllerTest {
         User u = makeUser('svins4');
         Opportunity o = makeOpp(pr1, '9000000008');
         Test.startTest();
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000008'), null, o.Id, u.Id, pr2.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000008'), null, o.Id, u.Id, pr2.Id, null, null);
         Test.stopTest();
         System.assertEquals(2, [SELECT COUNT() FROM Opportunity WHERE AccountId = :o.AccountId]);
         System.assertEquals(1, [SELECT COUNT() FROM Opportunity WHERE AccountId = :o.AccountId AND Project__c = :pr2.Id]);
@@ -581,11 +581,42 @@ public class siteVisitFormControllerTest {
     }
 
     @isTest
+    static void testInsertVisit_ClosedLostOppSameProjectCreatesNewOpp() {
+        Project__c pr = makeProject('LostProject');
+        User u = makeUser('svins6');
+        Opportunity o = makeOpp(pr, '9000000016');
+        List<OpportunityStage> lostStages = [SELECT ApiName FROM OpportunityStage WHERE IsActive = true AND IsClosed = true AND IsWon = false LIMIT 1];
+        if (lostStages.isEmpty()) return;
+        o.StageName = lostStages[0].ApiName;
+        update o;
+        Test.startTest();
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000016'), null, o.Id, u.Id, pr.Id, 'Test', 'Kumar');
+        Test.stopTest();
+        List<Opportunity> newOpps = [SELECT Id, Name, IsClosed, Project__c, OwnerId FROM Opportunity WHERE AccountId = :o.AccountId AND Id != :o.Id];
+        System.assertEquals(1, newOpps.size(), 'Closed Lost opportunity gets a new opportunity for the same project');
+        System.assertEquals('Test Kumar', newOpps[0].Name, 'Named from First Name + Surname on the form');
+        System.assertEquals(false, newOpps[0].IsClosed);
+        System.assertEquals(pr.Id, newOpps[0].Project__c);
+        System.assertEquals(u.Id, newOpps[0].OwnerId);
+        System.assertEquals(1, [SELECT COUNT() FROM Visit__c WHERE Opportunity__c = :newOpps[0].Id]);
+    }
+
+    @isTest
+    static void testGetLeadRecords_ReturnsOppContactName() {
+        Opportunity o = makeOpp(null, '9000000017');
+        Test.startTest();
+        siteVisitFormController.leadAndOppWrapper w = siteVisitFormController.getLeadRecords('9000000017');
+        Test.stopTest();
+        System.assert(w.oppContactMap.containsKey(o.Id));
+        System.assertEquals('Sv Contact', w.oppContactMap.get(o.Id).LastName);
+    }
+
+    @isTest
     static void testInsertVisit_ExistingOppWithoutProjectGetsProject() {
         Project__c pr = makeProject('FillProject');
         Opportunity o = makeOpp(null, '9000000009');
         Test.startTest();
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000009'), null, o.Id, null, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000009'), null, o.Id, null, pr.Id, null, null);
         Test.stopTest();
         System.assertEquals(pr.Id, [SELECT Project__c FROM Opportunity WHERE Id = :o.Id].Project__c);
     }
@@ -600,7 +631,7 @@ public class siteVisitFormControllerTest {
         insert v;
         Test.startTest();
         v.Remarks__c = 'updated';
-        String res = siteVisitFormController.insertVisitRecord(v, null, o.Id, u.Id, pr2.Id);
+        String res = siteVisitFormController.insertVisitRecord(v, null, o.Id, u.Id, pr2.Id, null, null);
         Test.stopTest();
         System.assertEquals(1, [SELECT COUNT() FROM Opportunity WHERE AccountId = :o.AccountId]);
         System.assertNotEquals(null, res);
@@ -609,7 +640,7 @@ public class siteVisitFormControllerTest {
     @isTest
     static void testInsertVisit_ExceptionIsCaught() {
         Test.startTest();
-        String res = siteVisitFormController.insertVisitRecord(new Visit__c(), null, null, null, null);
+        String res = siteVisitFormController.insertVisitRecord(new Visit__c(), null, null, null, null, null, null);
         Test.stopTest();
         System.assertNotEquals(null, res);
     }
@@ -620,7 +651,7 @@ public class siteVisitFormControllerTest {
         Project__c pr = makeProject('GREProject');
         User u = makeUser('svgre');
         Lead l = makeLead(pr, 'gre@example.com', '9000000011');
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000011'), l.Id, null, null, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000011'), l.Id, null, null, pr.Id, null, null);
         Visit__c v = new Visit__c(Sales_Manager__c = u.Id);
         Test.startTest();
         String res = siteVisitFormController.updateGREDetails(v, l.Id);
@@ -650,7 +681,7 @@ public class siteVisitFormControllerTest {
     static void testUpdateLeadDetails_ConvertedLeadIsIgnored() {
         Project__c pr = makeProject('BypassConvProject');
         Lead l = makeLead(pr, 'bypassc@example.com', '9000000013');
-        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000013'), l.Id, null, null, pr.Id);
+        siteVisitFormController.insertVisitRecord(new Visit__c(Alternate_Phone__c = '9000000013'), l.Id, null, null, pr.Id, null, null);
         Test.startTest();
         System.assertEquals('SUCCESS', siteVisitFormController.updateLeadDetails(l.Id, true));
         Test.stopTest();

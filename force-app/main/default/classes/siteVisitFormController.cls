@@ -60,6 +60,8 @@ public without sharing class siteVisitFormController {
         @AuraEnabled public List<Opportunity> oppList{get;set;}
         @AuraEnabled public Map<String,List<Visit__c>> oppXvisitMap{get;set;}
         @AuraEnabled public Map<String,String> oppLeadProjectMap{get;set;}
+        // customer's contact per opportunity, to prefill First Name / Surname on "Create Visit"
+        @AuraEnabled public Map<String,Contact> oppContactMap{get;set;}
     }
     
     @RemoteAction
@@ -96,7 +98,34 @@ public without sharing class siteVisitFormController {
                     oppLeadProjectMap.put(convLead.ConvertedOpportunityId, convLead.Project__c);
                 }
             }
+            // customer's name per opportunity: primary contact role first, else a contact on the account
+            Map<String,Contact> oppContactMap = new Map<String,Contact>();
+            if(!OppIdSet.isEmpty()){
+                for(OpportunityContactRole ocr : [SELECT OpportunityId, Contact.FirstName, Contact.LastName FROM OpportunityContactRole
+                                                  WHERE OpportunityId IN :OppIdSet ORDER BY IsPrimary DESC, CreatedDate ASC]){
+                    if(!oppContactMap.containsKey(ocr.OpportunityId) && ocr.Contact != null){
+                        oppContactMap.put(ocr.OpportunityId, new Contact(FirstName = ocr.Contact.FirstName, LastName = ocr.Contact.LastName));
+                    }
+                }
+                Map<Id,Contact> accContactMap = new Map<Id,Contact>();
+                Set<Id> accIds = new Set<Id>();
+                for(Opportunity o : [SELECT Id, AccountId FROM Opportunity WHERE Id IN :OppIdSet AND AccountId != null]){
+                    if(!oppContactMap.containsKey(o.Id)) accIds.add(o.AccountId);
+                }
+                if(!accIds.isEmpty()){
+                    for(Contact c : [SELECT AccountId, FirstName, LastName FROM Contact WHERE AccountId IN :accIds ORDER BY CreatedDate ASC]){
+                        if(!accContactMap.containsKey(c.AccountId)) accContactMap.put(c.AccountId, c);
+                    }
+                    for(Opportunity o : [SELECT Id, AccountId FROM Opportunity WHERE Id IN :OppIdSet AND AccountId IN :accIds]){
+                        if(!oppContactMap.containsKey(o.Id) && accContactMap.containsKey(o.AccountId)){
+                            Contact c = accContactMap.get(o.AccountId);
+                            oppContactMap.put(o.Id, new Contact(FirstName = c.FirstName, LastName = c.LastName));
+                        }
+                    }
+                }
+            }
             leadAndOppWrapper wrapper = new leadAndOppWrapper();
+            wrapper.oppContactMap = oppContactMap;
             wrapper.oppLeadProjectMap = oppLeadProjectMap;
             wrapper.leadList = leadList;
             wrapper.oppList = oppList;
@@ -298,7 +327,7 @@ public without sharing class siteVisitFormController {
     }
 
     @RemoteAction
-    public static string insertVisitRecord(Visit__c visitRecord, string leadId, string oppId, String salesTeamMemberId, String projectId){
+    public static string insertVisitRecord(Visit__c visitRecord, string leadId, string oppId, String salesTeamMemberId, String projectId, String firstName, String lastName){
         try{
             System.debug('visitRecord ===> '+visitRecord);
             System.debug('leadId===>'+leadId);
@@ -584,12 +613,27 @@ public without sharing class siteVisitFormController {
                     }
                 }
                 Opportunity Opp = [SELECT Id, Name, Channel_Partner__c, AccountId, Project__c, Project__r.Name, Email__c, Phone__c, Alternate_Phone__c, Alternate_Email__c, Lead_Type__c, Lead_Sub_Source__c, LeadSource, Pre_Sales_Team_Member__c FROM Opportunity WHERE Id =: targetOppId];
-                if(String.isBlank(visitRecord.Id) && !String.isBlank(projectId) && Opp.Project__c != null && Opp.Project__c != projectId){
-                    // different project for the same customer: separate opportunity
+                Opportunity oppStatus = [SELECT IsClosed, IsWon FROM Opportunity WHERE Id = :Opp.Id];
+                Boolean isClosedLost = oppStatus.IsClosed && !oppStatus.IsWon;
+                Boolean differentProject = !String.isBlank(projectId) && Opp.Project__c != null && Opp.Project__c != projectId;
+                if(String.isBlank(visitRecord.Id) && (differentProject || isClosedLost)){
+                    // different project for the same customer, or the earlier opportunity is Closed Lost: separate opportunity
                     Opportunity projOpp = Opp.clone(false, true, false, false);
-                    List<Project__c> selProject = [SELECT Name FROM Project__c WHERE Id = :projectId LIMIT 1];
-                    projOpp.Name = Opp.Name + ' - ' + (selProject.isEmpty() ? projectId : selProject[0].Name);
-                    projOpp.Project__c = projectId;
+                    // name = customer name entered on the form (First Name + Surname); else the old opportunity's name
+                    List<String> nameParts = new List<String>();
+                    if(!String.isBlank(firstName)) nameParts.add(firstName.trim());
+                    if(!String.isBlank(lastName))  nameParts.add(lastName.trim());
+                    String baseName = nameParts.isEmpty() ? Opp.Name : String.join(nameParts, ' ');
+                    if(differentProject){
+                        List<Project__c> selProject = [SELECT Name FROM Project__c WHERE Id = :projectId LIMIT 1];
+                        projOpp.Name = baseName + ' - ' + (selProject.isEmpty() ? projectId : selProject[0].Name);
+                        projOpp.Project__c = projectId;
+                    } else {
+                        // Closed Lost, same project
+                        projOpp.Name = baseName;
+                        if(!String.isBlank(projectId)) projOpp.Project__c = projectId;
+                    }
+                    projOpp.Name = projOpp.Name.left(120);
                     projOpp.CloseDate = System.today().addDays(30);
                     projOpp.StageName = defaultOpportunityStage();
                     // owned by the chosen sales team member from the start (the cost sheet task is created on insert)

@@ -368,7 +368,7 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div ng-if="opp.Name != undefined">
+                                    <div ng-if="oppId">
                                         <div class="row">
                                             <div class="col-md-6">
                                                 <div class="row align-items-center mb-4">
@@ -376,7 +376,7 @@
                                                         <label class="label">First Name:<span class="required-asterisk" style="color:red;">*</span></label>
                                                     </div>
                                                     <div class="col-md-8">
-                                                        <input type="text" class="form-control" ng-model="opp.Name"/>
+                                                        <input type="text" class="form-control" ng-model="opp.FirstName"/>
                                                     </div>
                                                 </div>
                                             </div>
@@ -386,7 +386,7 @@
                                                         <label class="label">Surname:<span class="required-asterisk" style="color:red;">*</span></label>
                                                     </div>
                                                     <div class="col-md-8">
-                                                        <input type="text" class="form-control" ng-model="opp.Name"/>
+                                                        <input type="text" class="form-control" ng-model="opp.LastName"/>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1165,6 +1165,7 @@
                         siteVisitFormController.getLeadRecords($scope.searchValue,function(result,event){
                             debugger;
                             if(event.status && result){
+                                $scope.oppContactMap = result.oppContactMap || {};
                                 $scope.showVisitAfterCreatn = false;
                                 $scope.visitId = '';
                                 if(result.leadList.length == 1){
@@ -1417,8 +1418,13 @@
                         $scope.showVisitAfterCreatn = false;
                         // $scope.showConvertedLead = false;
                     }else if(value.Name){
-                        $scope.opp = value;
+                        // work on a copy so editing the form doesn't change the search results row
+                        $scope.opp = angular.copy(value);
                         $scope.oppId = value.Id;
+                        // First Name / Surname come from the customer's contact (separate fields, not the Opportunity Name)
+                        var oppContact = ($scope.oppContactMap && $scope.oppContactMap[value.Id]) || {};
+                        $scope.opp.FirstName = oppContact.FirstName || '';
+                        $scope.opp.LastName = oppContact.LastName || '';
                         $scope.leadDetails = {};
                         $scope.leadId = '';
                         $scope.sel.project = ($scope.oppLeadProjectMap && $scope.oppLeadProjectMap[value.Id]) || '';
@@ -1473,10 +1479,13 @@
                     //     swal('Info','Please Enter Date of Birth.','info');
                     //     return;
                     // }
-                    if($scope.opp.Name){
-                        if($scope.opp.Name == undefined || $scope.opp.Name == ''){
-                            debugger;
-                            swal('Info','Please Enter Name.','info');
+                    if($scope.oppId){
+                        if(!$scope.opp.FirstName){
+                            swal('Info','Please Enter First Name.','info');
+                            return;
+                        }
+                        if(!$scope.opp.LastName){
+                            swal('Info','Please Enter Surname.','info');
                             return;
                         }
                         if($scope.opp.Phone__c == undefined || $scope.opp.Phone__c == ''){
@@ -1591,7 +1600,7 @@
                         $scope.visit.Facilitated_By__c = 'Yes';
                     }
                     if($scope.visitId == ''){
-                        siteVisitFormController.insertVisitRecord($scope.visit,$scope.leadId,$scope.oppId,$scope.sel.salesMember,$scope.sel.project,function(result,event){
+                        siteVisitFormController.insertVisitRecord($scope.visit,$scope.leadId,$scope.oppId,$scope.sel.salesMember,$scope.sel.project,($scope.oppId ? $scope.opp.FirstName : null),($scope.oppId ? $scope.opp.LastName : null),function(result,event){
                             debugger;
                             $("#btnCreateVisitWait").hide();
                             $("#btnCreateVisit").show();
@@ -1615,7 +1624,7 @@
                     }
                     else{
                         // $scope.firstVisitRecord.Id = $scope.visitId;
-                        siteVisitFormController.insertVisitRecord($scope.visit,$scope.leadId,$scope.oppId,$scope.sel.salesMember,$scope.sel.project,function(result,event){
+                        siteVisitFormController.insertVisitRecord($scope.visit,$scope.leadId,$scope.oppId,$scope.sel.salesMember,$scope.sel.project,($scope.oppId ? $scope.opp.FirstName : null),($scope.oppId ? $scope.opp.LastName : null),function(result,event){
                             debugger;
                             $("#btnCreateVisitWait").hide();
                             $("#btnCreateVisit").show();

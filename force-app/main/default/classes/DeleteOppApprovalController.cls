@@ -21,6 +21,7 @@ public without sharing class DeleteOppApprovalController {
             }
 
             opp.Delete_Approval__c = 'Pending';
+            opp.Cost_Sheet_Finalised__c = false;
             update opp;
 
             if (Test.isRunningTest()) {

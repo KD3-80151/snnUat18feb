@@ -39,20 +39,23 @@ export default class ReceiptReversal extends LightningElement {
 
     getReceiptRecords() {
         debugger;
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
             getRelReceipts({ unitId: this.selectedUnitId })
                 .then((result) => {
                     console.log('Result:', JSON.stringify(result));
-                    this.receipts = result.relatedReceipts;
-                    this.receiptNumOptions = result.relatedReceipts.map((receipt) => {
+                    const relatedReceipts = (result && result.relatedReceipts) ? result.relatedReceipts : [];
+                    this.receipts = relatedReceipts;
+                    this.receiptNumOptions = relatedReceipts.map((receipt) => {
                         return { label: receipt.Receipt_Number__c, value: receipt.Id };
                     });
-                    this.clientName = result.clientName;
+                    this.clientName = result ? result.clientName : null;
                     resolve();
                 })
                 .catch((error) => {
                     console.error('Error:', JSON.stringify(error));
-                    reject(error);
+                    this.receipts = [];
+                    this.receiptNumOptions = [];
+                    resolve();
                 });
         });
     }
@@ -139,6 +142,7 @@ export default class ReceiptReversal extends LightningElement {
                 variant: 'error',
             });
             this.dispatchEvent(event);
+            return;
         }
         this.isShowModal = true;
     }
@@ -165,8 +169,13 @@ export default class ReceiptReversal extends LightningElement {
                         variant: 'success',
                     });
                     this.dispatchEvent(event);
-                    this.getReceiptRecords().then(() => this.handleSearch());
                     this.isShowModal = false;
+                    // Refresh the whole page after a short delay so the success toast is visible
+                    // eslint-disable-next-line @lwc/lwc/no-async-operation
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 1500);
+                    return;
                 }else if (result.includes('ERROR')){
                     const event = new ShowToastEvent({
                         title: 'ERROR',
@@ -201,6 +210,7 @@ export default class ReceiptReversal extends LightningElement {
     handleClear() {
         debugger;
         this.selectedUnitId = null;
+        this.selectedRcpt = null;
         this.selectedReceipt = null;
         this.chequeNum = null;
         this.chequeDate = null;
