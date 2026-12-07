@@ -832,7 +832,7 @@ public without Sharing class digioRepository {
         }
     }
     
-   @AuraEnabled
+    @AuraEnabled
     public static docwrpperClass generateDemandLetterDLAndSOA(String oppId) {
         try {
             docwrpperClass demandLetterResult       = generateDemandLetter(oppId);
@@ -887,10 +887,11 @@ public without Sharing class digioRepository {
                                                       Fund_Transfer_Date__c,JV_Date__c, Total_GST__c, Amount_Paid_Excluding_TAX__c,JV_Reference_Number__c, Challan_Date__c, Bank__c, TDS_Amount__c, CIN__c, Receipt_Number__c, Credit_Debit_SGST__c, Credit_Debit_CGST__c  from Receipt__c where Opportunity__c =: oppId and Approval_Status__c = 'Approved' and Status__c != 'Cancelled'];
             System.debug('receiptsRelatedToOpp==>'+receiptsRelatedToOpp + 'size==>'+receiptsRelatedToOpp.size());
             Boolean hasCreditDebit = false;
+            Decimal totalCreditAmount = 0;
             for (Receipt__c rec : receiptsRelatedToOpp) {
                 if (rec.Type__c == 'Credit') {
                     hasCreditDebit = true;
-                    break;
+                    totalCreditAmount += rec.Amount__c != null ? rec.Amount__c : 0;
                 }
             }
             
@@ -947,6 +948,9 @@ public without Sharing class digioRepository {
                 templateVariables.userName              = UserInfo.getName();
                 // templateVariables.todayTime             = System.now().format('HH:mm:ss');
                 templateVariables.totalScheduleAmount   = oppDetails[0].Schedule_and_Debit_Amt__c != null ? oppDetails[0].Schedule_and_Debit_Amt__c : 0;
+                if (hasCreditDebit) {
+                    templateVariables.totalScheduleAmount -= totalCreditAmount;
+                }
                 templateVariables.totalPaidTillDate     = oppDetails[0].Total_Amount_Collected__c != null ? oppDetails[0].Total_Amount_Collected__c : 0;
                 templateVariables.totalBalancePaidTwrdUnit    = templateVariables.totalScheduleAmount - templateVariables.totalPaidTillDate;
 
@@ -1717,11 +1721,11 @@ public without Sharing class digioRepository {
                 if(ps.Total_Due_Amount__c != null && ps.Total_Due_Amount__c != 0){
                     taxInvoicesToInsert.add(new Tax_Invoice__c(
                         Payment_Schedule__c = ps.Id,
-                    Opportunity__c      = ps.Opportunity__c,
-                    Received_Amount__c  = invoiceBaseAmount,
-                    CGST__c             = cgstAmt,
-                    SGST__c             = sgstAmt,
-                    Account__c          = ps.Opportunity__r.AccountId
+                        Opportunity__c      = ps.Opportunity__c,
+                        Received_Amount__c  = invoiceBaseAmount,
+                        CGST__c             = cgstAmt,
+                        SGST__c             = sgstAmt,
+                        Account__c          = ps.Opportunity__r.AccountId
                         ));
                 }
                 

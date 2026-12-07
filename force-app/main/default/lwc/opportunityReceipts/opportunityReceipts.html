@@ -23,17 +23,31 @@
             </div>
         </div>
 
+        <div class="filter-bar">
+            <lightning-combobox label="Company" value={companyValue} options={companyOptions}
+                onchange={handleCompanyChange} disabled={filtersDisabled} class="filter-input"></lightning-combobox>
+            <lightning-combobox label="Project" value={projectValue} options={projectOptions}
+                onchange={handleProjectChange} disabled={filtersDisabled} class="filter-input"></lightning-combobox>
+            <lightning-combobox label="Tower" value={towerValue} options={towerOptions}
+                onchange={handleTowerChange} disabled={filtersDisabled} class="filter-input"></lightning-combobox>
+            <lightning-button variant="neutral" label="Clear Filters" onclick={handleClearFilters}
+                disabled={filtersDisabled}></lightning-button>
+        </div>
+
         <template if:true={loading}>
             <lightning-spinner alternative-text="Loading..." size="medium"></lightning-spinner>
         </template>
 
-        <template if:true={taxInvoices}>
-            <lightning-datatable key-field="Id" data={taxInvoices} columns={columns} onrowselection={handleRowSelection}></lightning-datatable>
+        <template if:true={hasData}>
+            <lightning-datatable key-field="Id" data={recordsToDisplay} columns={columns}
+                selected-rows={selectedRows} onrowselection={handleRowSelection}></lightning-datatable>
+
+            <c-custom-pagination-comp list={taxInvoices} onpagechanged={handlePageChanged}></c-custom-pagination-comp>
         </template>
 
         <template if:true={showNoData}>
             <div class="slds-p-around_medium slds-text-align_center slds-text-color_weak">
-                No Tax Invoices found for the selected date range.
+                {noDataMessage}
             </div>
         </template>
     </lightning-card>

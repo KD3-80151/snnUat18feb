@@ -43,7 +43,6 @@ export default class CustomPaginationComp extends LightningElement {
     @api
     setPagination(size) {
         debugger;
-        console.log('this.list==>' + JSON.stringify(this.list));
         console.log('length' + this.list.length);
         if (this.list.length > 0) {
             debugger;

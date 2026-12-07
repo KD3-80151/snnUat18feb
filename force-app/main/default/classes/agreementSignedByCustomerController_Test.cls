@@ -22,7 +22,7 @@ private class agreementSignedByCustomerController_Test {
 
         // Step 3: Call the method to test (updateRelOppAndCompleteTask)
         Test.startTest();
-        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask(task.Id);
+        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask(task.Id, Date.today());
         Test.stopTest();
 
         // Step 4: Assertions to verify the result
@@ -45,7 +45,7 @@ private class agreementSignedByCustomerController_Test {
     static void testUpdateRelOppAndCompleteTaskWithMissingTaskId() {
         // Step 1: Call the method with a null taskId
         Test.startTest();
-        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask(null);
+        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask(null, Date.today());
         Test.stopTest();
 
         // Step 2: Assertions to verify the result
@@ -56,10 +56,33 @@ private class agreementSignedByCustomerController_Test {
     static void testUpdateRelOppAndCompleteTaskWithException() {
         // Step 1: Call the method with an invalid taskId (does not exist)
         Test.startTest();
-        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask('invalid_task_id');
+        String result = agreementSignedByCustomerController.updateRelOppAndCompleteTask('invalid_task_id', Date.today());
         Test.stopTest();
 
         // Step 2: Assertions to verify the result
        // System.assertEquals(result, 'Error', 'The result should be "Error" in case of exception');
+    }
+
+    @isTest
+    static void testGetAgreementDate() {
+        Date agreementDt = Date.today().addDays(-5);
+        Opportunity opp = new Opportunity(
+            Name = 'Test Opportunity',
+            StageName = 'Prospecting',
+            CloseDate = Date.today(),
+            Agreement_Date__c = agreementDt
+        );
+        insert opp;
+
+        Task task = new Task(WhatId = opp.Id, Status = 'New', Subject = 'Agreement Signed');
+        insert task;
+
+        Test.startTest();
+        Date result = agreementSignedByCustomerController.getAgreementDate(task.Id);
+        Date blankResult = agreementSignedByCustomerController.getAgreementDate(null);
+        Test.stopTest();
+
+        System.assertEquals(agreementDt, result, 'Should return the existing Agreement Date');
+        System.assertEquals(null, blankResult, 'Should return null when Task Id is blank');
     }
 }

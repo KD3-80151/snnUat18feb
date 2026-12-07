@@ -11,6 +11,8 @@ trigger TriggerOnOpportunity on Opportunity (before insert,before update,after i
         
         // dCH.CreateDocuments(Trigger.new);
         opportunityTriggerHandler.afterInsert(Trigger.new);
+        // Sales Team Member gets Read access when not the owner
+        OpportunitySalesTeamSharing.handle(Trigger.new, null);
     }
     
     
@@ -19,6 +21,8 @@ trigger TriggerOnOpportunity on Opportunity (before insert,before update,after i
         OpportunityTriggerHandler.deleteRelatedRecords(Trigger.new, Trigger.oldMap);
         opportunityTriggerHandler.deleteRelatedRecordsOnSalesRejection(Trigger.new, Trigger.oldMap);
         opportunityTriggerHandler.finalizeCostSheetOnApproval(Trigger.new, Trigger.oldMap);
+        // Re-create Sales Team Member Read share (owner change deletes Manual shares)
+        OpportunitySalesTeamSharing.handle(Trigger.new, Trigger.oldMap);
     }
     
 }
