@@ -14,16 +14,22 @@
         <allowDelegate>false</allowDelegate>
         <assignedApprover>
             <approver>
-                <name>suraj.prabhakar@utilitarianlabs.com</name>
+                <name>girish@snnestates.com</name>
                 <type>user</type>
             </approver>
             <whenMultipleApprovers>FirstResponse</whenMultipleApprovers>
         </assignedApprover>
-        <label>Approval Step 1</label>
-        <name>Approval_Step_1</name>
+        <label>Account Approval</label>
+        <name>Account_Approval</name>
     </approvalStep>
     <emailTemplate>unfiled$public/Account_Approval_Process_Email_Template</emailTemplate>
     <enableMobileDeviceAccess>false</enableMobileDeviceAccess>
+    <finalApprovalActions>
+        <action>
+            <name>Update_Status_as_Approved</name>
+            <type>FieldUpdate</type>
+        </action>
+    </finalApprovalActions>
     <finalApprovalRecordLock>true</finalApprovalRecordLock>
     <finalRejectionActions>
         <action>
@@ -34,7 +40,7 @@
     <finalRejectionRecordLock>false</finalRejectionRecordLock>
     <initialSubmissionActions>
         <action>
-            <name>Update_Approval_Status_to_Pending</name>
+            <name>Update_Status_as_Sent</name>
             <type>FieldUpdate</type>
         </action>
     </initialSubmissionActions>

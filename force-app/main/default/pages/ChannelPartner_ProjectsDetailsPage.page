@@ -1,0 +1,183 @@
+<apex:page showHeader="false" standardStylesheets="false" sidebar="false" docType="html-5.0">
+
+    <style>
+        .title-color {
+            color: #284164;
+        }
+        .property-details-container {
+            background-color: #fff;
+            border-radius: 10px;
+            box-shadow: 0px 0px 15px rgba(0, 0, 0, 0.1);
+            padding: 20px;
+            margin-top: 20px;
+        }
+        .btn-custom {
+            background-color: #E44B47;
+            color: white;
+            border-radius: 8px;
+            border: none;
+            padding: 10px 20px;
+            font-weight: 500;
+            transition: background-color 0.3s ease;
+        }
+        .btn-custom-outline {
+            background-color: transparent;
+            color: #E44B47;
+            border: 1px solid #E44B47;
+            border-radius: 8px;
+            padding: 10px 20px;
+            font-weight: 500;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+        .btn-custom:hover, .btn-custom-outline:hover {
+            background-color: #c0392b;
+            color: white;
+        }
+        .property-details-table {
+            width: 100%;
+            margin-top: 20px;
+            border-collapse: collapse;
+        }
+        .property-details-table th, .property-details-table td {
+            text-align: center;
+            vertical-align: middle;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+        }
+        .carousel-indicators button {
+            border-color: #E44B47;
+        }
+        .carousel-indicators .active {
+            background-color: #E44B47;
+        }
+        .amenities-container {
+            margin-top: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: start;
+        }
+        .amenity-item {
+            display: flex;
+            align-items: center;
+            margin-right: 20px;
+            margin-bottom: 10px;
+        }
+        .amenity-item i {
+            font-size: 20px;
+            margin-right: 5px;
+            color: #284164;
+        }
+     .listing-details {
+            margin-bottom: 15px;
+            border: 1px solid #dee2e6;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .listing-details .table {
+            margin-bottom: 0;
+        }
+        .listing-details .table td {
+            border: 1px solid #dee2e6;
+            padding: 8px;
+        }
+        .listing-details .table td strong {
+            display: block;
+        }
+    	.back-link {
+            font-size: 24px; 
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            color: black; /* Gray color for the text */
+            font-weight: 500;
+        }
+        .back-link i {
+            margin-right: 8px;
+        }
+    </style>
+
+    <div id="projectDetailsMainContent" class="container">
+        <!-- Image Carousel -->
+        <div id="propertyCarousel" class="carousel slide mt-3" data-bs-ride="carousel">
+            <div class="carousel-inner">
+                <div class="carousel-item active">
+                    <img src="{!URLFOR($Resource.SNNProduImeage_v1)}" class="d-block w-100" alt="Property Image 1"/>
+                </div>
+                <div class="carousel-item">
+                    <img src="{!URLFOR($Resource.SNNProduImeage_v2)}" class="d-block w-100" alt="Property Image 2"/>
+                </div>
+            </div>
+            <button class="carousel-control-prev" type="button" data-bs-target="#propertyCarousel" data-bs-slide="prev">
+                <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+                <span class="visually-hidden">Previous</span>
+            </button>
+            <button class="carousel-control-next" type="button" data-bs-target="#propertyCarousel" data-bs-slide="next">
+                <span class="carousel-control-next-icon" aria-hidden="true"></span>
+                <span class="visually-hidden">Next</span>
+            </button>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <h5 class="mb-0">2nd Phase, 4th Cross, 16th Main Rd, KSRTC Layout, Karnataka 560009</h5>
+            <a href="#" class="text-primary" onclick="openMapModal()">View location on map</a>
+            <i class="bi bi-share share-icon"></i>
+        </div>
+
+        <!-- Property Details -->
+        <div class="mt-4">
+            <div class="listing-details">
+                <table class="table">
+                    <tr>
+                        <td><strong>Residential</strong><br/>Type</td>
+                        <td><strong>1 BHK</strong><br/>Type</td>
+                        <td><strong>All</strong><br/>Tenants</td>
+                        <td><strong>Under Construction</strong><br/>Availability</td>
+                    </tr>
+                    <tr>
+                        <td><strong>₹ 27,00,000</strong><br/>Total Amount</td>
+                        <td><strong>₹ 1,00,000</strong><br/>Booking Amount</td>
+                        <td><strong>900 sq. ft.</strong><br/>Area</td>
+                        <td><strong>Ground Floor</strong><br/>Slab</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <!-- Amenities -->
+        <div class="mt-4">
+            <h5>Amenities</h5>
+            <div class="amenities-container">
+                <div class="amenity-item">
+                    <i class="fas fa-tint"></i> <span>Water for 24 Hrs</span>
+                </div>
+                <div class="amenity-item">
+                    <i class="fas fa-trash"></i> <span>Garbage Collection</span>
+                </div>
+                <div class="amenity-item">
+                    <i class="fas fa-child"></i> <span>Park for Children</span>
+                </div>
+                <div class="amenity-item">
+                    <i class="fas fa-swimming-pool"></i> <span>Swimming Pool</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Content for Project Details -->
+    <div id="projectMapContent" style="display:none;">
+        <a href="#" class=" back-link" onclick="showProjectsdetailsMainPage()"><i class="bi bi-arrow-left"></i>Back</a>
+        <apex:include pageName="ChannelPartner_MapPage"/>
+    </div>
+
+    <script>
+        function openMapModal() {
+            document.getElementById('projectDetailsMainContent').style.display = 'none';
+            document.getElementById('projectMapContent').style.display = 'block';
+
+        }
+        function showProjectsdetailsMainPage() {
+            document.getElementById('projectMapContent').style.display = 'none';
+            document.getElementById('projectDetailsMainContent').style.display = 'block';
+        }
+
+    </script>
+</apex:page>

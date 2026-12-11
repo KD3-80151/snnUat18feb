@@ -1,0 +1,63 @@
+<apex:page controller="ChannelPartner_Controller" showHeader="false" sidebar="false" standardStylesheets="false" docType="html-5.0">
+
+    <!-- Custom Styles -->
+    <style>
+        .btn-close-modal {
+            background-color: #E44B47;
+            color: white;
+            font-weight: 500;
+        }
+
+        .btn-logout {
+            background-color: #284164;
+            color: white;
+            font-weight: 500;
+        }
+    </style>
+
+    <div class="container" ng-app="channelPortalApp" ng-controller="LogoutController as ctrl">
+
+        <!-- The Modal -->
+        <div class="modal fade" id="logoutModal" tabindex="-1" aria-labelledby="logoutModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content" id="logoutModalContent">
+                    <div class="modal-body">
+                        <h5 class="modal-title" id="logoutModalLabel">Logout?</h5>
+                        <p>You are about to log out of your SNN Realty Ventures Pvt. Ltd.  account. Thank you for using our portal, and we look forward to your return.</p>
+                        <img src="{!URLFOR($Resource.logoutImage)}" alt="Logout Image" class="img-fluid mb-4" style="max-width: 100px;" />
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-close-modal" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-logout" ng-click="ctrl.logout()">Log out</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Include AngularJS -->
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+
+    <script>
+        var app = angular.module('channelPortalApp', []);
+
+        app.controller('LogoutController', ['$window', function($window) {
+            var self = this;
+
+            self.logout = function() {
+                // Call Apex method via Visualforce remoting to log out the user
+                ChannelPartner_Controller($rootScope.userId,function(result, event) {
+                    debugger;
+                    if (event.status) {
+                        // Redirect to login page after logout
+                        $window.location.href = '/apex/ChannelPartner_LoginPage';
+                        history.back();
+                    } else {
+                        alert('Error occurred during logout.');
+                    }
+                }
+                );
+            };
+        }]);
+    </script>
+</apex:page>

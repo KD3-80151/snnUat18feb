@@ -1477,7 +1477,8 @@ public without Sharing class digioRepository {
             }
             System.debug('costSheetId==>'+costSheetId);
             if(costSheetId != null){
-                List<Cost_Sheet__c> selectedCostSheetList = [select id,Name,Opportunity__r.Project__c,Opportunity__r.Project__r.Name, Opportunity__r.Unit__r.Unit_Name__c, Opportunity__r.Name,Opportunity__c,Unit__r.Unit_Type__c,Unit__r.Floor__r.Floor_No__c,Unit__r.Super_Built_Up_Area_sq_ft__c,Unit__r.Total__c,Total_Pricing_Value__c,Cost_Scheme_Linking__c,Unit__r.Unit_Name__c,Unit__r.Base_Price_per_sqft__c, Unit__r.Terrace_Area__c, Opportunity__r.Project__r.Company__r.Name from Cost_Sheet__c where id=:costSheetId Limit 1];
+                List<Cost_Sheet__c> selectedCostSheetList = [select id,Name,Opportunity__r.Project__c,Opportunity__r.Project__r.Name, Opportunity__r.Unit__r.Unit_Name__c, Opportunity__r.Name,Opportunity__c,Unit__r.Unit_Type__c,Unit__r.Floor__r.Floor_No__c,Unit__r.Super_Built_Up_Area_sq_ft__c,Unit__r.Total__c,Total_Pricing_Value__c,Cost_Scheme_Linking__c,Unit__r.Unit_Name__c,Unit__r.Base_Price_per_sqft__c, 
+                CGST__c, SGST__c, Unit__r.Terrace_Area__c, Opportunity__r.Project__r.Company__r.Name from Cost_Sheet__c where id=:costSheetId Limit 1];
                 List<Opportunity>  oppRecord  = [SELECT Id,SGST_Tax_Amount__c,CGST_Tax_Amount__c,Total_Outstanding_Amount__c ,Unit__r.Unit_Type__c,Unit__r.Floor__r.Floor_No__c,Unit__r.Super_Built_Up_Area_sq_ft__c,Unit__r.Floor__r.Blocks__r.Parking_Availability__c,Unit__r.Total__c,Opportunity_Unique_Id__c,Cost_Sheet_Template__c ,(SELECT Id,Document_Id__c from Documents__r where Name = 'Sales' LIMIT 1)
                                                  From Opportunity WHERE Id =: selectedCostSheetList[0].Opportunity__c LIMIT 1];
                 String parentFolderId;
@@ -1563,8 +1564,8 @@ public without Sharing class digioRepository {
                         system.debug('basicPriceValueNew::::>>' + basicPriceValueNew);
                         costSheetTable.basicPriceValue      = basicPriceValueNew;
                         
-                        costSheetTable.cgstData = oppRecord[0].CGST_Tax_Amount__c != null ? oppRecord[0].CGST_Tax_Amount__c : 0; //Math.round(costSheetTable.apartmentPrice * 0.025 * 100) / 100;
-                        costSheetTable.sgstData = oppRecord[0].SGST_Tax_Amount__c != null ? oppRecord[0].SGST_Tax_Amount__c : 0; //Math.round(costSheetTable.apartmentPrice * 0.025 * 100) / 100;
+                        costSheetTable.cgstData = selectedCostSheetList[0].CGST__c != null ? selectedCostSheetList[0].CGST__c : 0; //Math.round(costSheetTable.apartmentPrice * 0.025 * 100) / 100;
+                        costSheetTable.sgstData = selectedCostSheetList[0].SGST__c != null ? selectedCostSheetList[0].SGST__c : 0; //Math.round(costSheetTable.apartmentPrice * 0.025 * 100) / 100;
                         costSheetTable.totalValue = (costSheetTable.apartmentPrice != null ? costSheetTable.apartmentPrice : 0) + (costSheetTable.cgstData != null ? costSheetTable.cgstData : 0) + (costSheetTable.sgstData != null ? costSheetTable.sgstData : 0);
                     }else{
                         DigioWrapperClass.costSheetAssociationTable costSheetPaymentTable = new DigioWrapperClass.costSheetAssociationTable();
@@ -1721,11 +1722,11 @@ public without Sharing class digioRepository {
                 if(ps.Total_Due_Amount__c != null && ps.Total_Due_Amount__c != 0){
                     taxInvoicesToInsert.add(new Tax_Invoice__c(
                         Payment_Schedule__c = ps.Id,
-                        Opportunity__c      = ps.Opportunity__c,
-                        Received_Amount__c  = invoiceBaseAmount,
-                        CGST__c             = cgstAmt,
-                        SGST__c             = sgstAmt,
-                        Account__c          = ps.Opportunity__r.AccountId
+                    Opportunity__c      = ps.Opportunity__c,
+                    Received_Amount__c  = invoiceBaseAmount,
+                    CGST__c             = cgstAmt,
+                    SGST__c             = sgstAmt,
+                    Account__c          = ps.Opportunity__r.AccountId
                         ));
                 }
                 

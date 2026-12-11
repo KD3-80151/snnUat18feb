@@ -155,7 +155,7 @@ angular
                                 result[0].Opportunity__r.Total_PS_Amount_Inclusive_Of_Tax__c || 0; //Total_Outstanding_Amount__c
 
                             $scope.amountPaid =
-                                result[0].Opportunity__r.Total_Amount_Collected__c || 0;
+                                result[0].Opportunity__r.PS_Total_Received_Amt__c || 0; //Total_Amount_Collected__c
 
                             $scope.amountDue =
                                 $scope.totalAmount - $scope.amountPaid;

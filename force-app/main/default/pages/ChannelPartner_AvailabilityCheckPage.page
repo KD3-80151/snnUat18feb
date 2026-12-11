@@ -1,0 +1,412 @@
+<apex:page showHeader="false" standardStylesheets="false" sidebar="false" docType="html-5.0">
+
+    <!-- Custom Styles -->
+    <style>
+        .back-link {
+            display: flex;
+            align-items: center;
+            font-weight: 600;
+            color: #000;
+            text-decoration: none;
+            margin-bottom: 20px;
+            font-size: 20px;
+        }
+
+        .back-link i {
+            margin-right: 8px;
+        }
+
+        .status-box {
+            text-align: center;
+            padding: 15px 0;
+            border-radius: 8px;
+            color: white;
+            font-weight: 600;
+            font-size: 18px;
+            margin-bottom: 20px;
+        }
+
+        .status-box.available {
+            background-color: #28a745;
+        }
+
+        .status-box.others {
+            background-color: #6c757d;
+        }
+
+        .status-box.total {
+            background-color: #007bff;
+        }
+
+        .apartment-grid {
+            background-color: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .table-bordered {
+            border: none;
+        }
+
+        .table-bordered th,
+        .table-bordered td {
+            border: none;
+        }
+
+        .header-row {
+            background-color: #EBEAEA;
+        }
+
+        .floor-label {
+            text-align: center;
+            font-weight: bold;
+            padding: 10px 0;
+            background-color: #f1f1f1;
+            font-size: 14px;
+        }
+
+        .floor-number {
+            background-color: #EBEAEA!important;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        .apartment-cell {
+            width: 89px;
+            height: 30px;
+            position: relative;
+            border-radius: 4px;
+            overflow: hidden;
+            text-align: center;
+            font-size: 12px;
+            font-family: Hind, sans-serif;
+            font-weight: 600;
+            line-height: 16px;
+            word-wrap: break-word;
+        }
+
+        .apartment-cell.available {
+            background-color: #238823;
+            color: white;
+        }
+
+        .apartment-cell.sold {
+            background-color: #6c757d;
+            color: white;
+        }
+
+        .apartment-cell .cell-text {
+            position: absolute;
+            top: 7px;
+            left: 0;
+            right: 0;
+            text-align: center;
+        }
+
+        .filter-section {
+            margin-top: 20px;
+        }
+
+        .filter-card {
+            background-color: #ffffff;
+            border: 1px solid #e0e0e0;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+            margin-bottom: 20px;
+        }
+
+        .filter-button {
+            width: 100%;
+            margin-top: 10px;
+            padding: 12px;
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .corner-unit-toggle {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .toggle-label {
+            font-weight: 600;
+            font-size: 16px;
+        }
+
+        /* Custom Toggle Switch */
+        .form-switch .form-check-input {
+            width: 50px;
+            height: 25px;
+            background-color: #e0e0e0;
+            border-radius: 50px;
+            cursor: pointer;
+            appearance: none;
+            position: relative;
+            outline: none;
+            transition: background-color 0.3s ease-in-out;
+        }
+
+        .form-switch .form-check-input:checked {
+            background-color: #E44B47;
+        }
+
+        .form-switch .form-check-input::before {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 21px;
+            height: 21px;
+            border-radius: 50%;
+            background-color: #fff;
+            transition: transform 0.3s ease-in-out;
+        }
+
+        .form-switch .form-check-input:checked::before {
+            transform: translateX(25px);
+        }
+
+        .direction-btn-group {
+            margin-top: 15px;
+        }
+
+        .direction-btn-group .btn {
+            margin-right: 10px;
+            margin-bottom: 10px;
+            font-size: 14px;
+            padding: 10px 20px;
+            font-weight: 600;
+        }
+
+        .btn-selected {
+            background-color: #dc3545;
+            color: white;
+        }
+
+        .tower-section img {
+            max-width: 100px;
+            margin-bottom: 10px;
+        }
+
+        .tower-section button {
+            font-size: 14px;
+            padding: 10px;
+            font-weight: 600;
+        }
+        .type-section .type-item {
+            font-size: 12px;
+            font-weight: 600;
+        }
+        .type-section .type-label {
+            margin: 0;
+            font-size: 12px;
+            font-weight: 600;
+            color: #333;
+        }
+        .type-section .filter-button {
+            width: 100%;
+            padding: 8px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+    	.btn-custom {
+            background-color: #E44B47!important;
+            color: white!important;
+            border-radius: 8px;
+            border: none;
+            padding: 10px 20px;
+            font-weight: 500;
+            transition: background-color 0.3s ease;
+        }
+		.btn-direction {
+        border: 0.75px solid #E44B47!important;
+        color: #E44B47!important;
+        border-radius: 8px;
+        padding: 10px 20px;
+        font-weight: 600;
+        font-size: 14px;
+        transition: background-color 0.3s ease;
+        background-color: transparent;
+    }
+
+    .btn-direction:hover {
+        background-color: #E44B47!important;
+        color: white!important;
+    }
+    </style>
+
+    <div class="container-fluid">
+        <!-- Status Boxes -->
+        <div class="row text-center">
+            <div class="col-md-4 col-sm-4 mb-3">
+                <div class="status-box available">21<br/>Available</div>
+            </div>
+            <div class="col-md-4 col-sm-4 mb-3">
+                <div class="status-box others">29<br/>Others</div>
+            </div>
+            <div class="col-md-4 col-sm-4 mb-3">
+                <div class="status-box total">50<br/>Total</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <!-- Left Section: Total Number of Apartments -->
+            <div class="col-md-8">
+                <!-- Apartment Grid -->
+                <div class="">
+                    <table class="table table-bordered">
+                        <thead>
+                            <tr class="header-row">
+                                <th style="width: 7%;">Floor No</th>
+                                <th colspan="5" class="text-center">TOTAL NUMBER OF APARTMENTS - 50</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <!-- Repeat this tr block for each floor, updating apartment numbers and colors -->
+                            <tr>
+                                <td class="floor-number">9</td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">901</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">902</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell sold">
+                                        <div class="cell-text">903</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">904</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell sold">
+                                        <div class="cell-text">905</div>
+                                    </div>
+                                </td>
+                            </tr>
+                            <!-- Additional rows for other floors -->
+							
+                            <tr>
+                                <td class="floor-number">8</td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">801</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">802</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell sold">
+                                        <div class="cell-text">803</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell available">
+                                        <div class="cell-text">804</div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="apartment-cell sold">
+                                        <div class="cell-text">805</div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Right Section: Filters -->
+            <div class="col-md-4">
+                <!-- Tower Filter -->
+				
+                <div class="filter-card">
+                    <h5 class="header-title">Type</h5>
+                    <div class="type-section d-flex justify-content-between text-center">
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.towerImage)}" alt="Tower 1" class="img-fluid mb-2"/>
+                            <p class="type-label">Tower 1</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.towerImage)}" alt="Tower 2" class="img-fluid mb-2"/>
+                            <p class="type-label">Tower 2</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.towerImage)}" alt="Tower 3" class="img-fluid mb-2"/>
+                            <p class="type-label">Tower 3</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Corner Unit Filter -->
+                <div class="filter-card">
+                    <div class="corner-unit-toggle d-flex justify-content-between align-items-center">
+                        <h5 class="header-title mb-0">Corner Unit</h5>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="cornerUnitToggle"/>
+                            <label class="form-check-label" for="cornerUnitToggle"></label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Type Filter -->
+                <div class="filter-card">
+                    <h5 class="header-title">Type</h5>
+                    <div class="type-section d-flex justify-content-between text-center">
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.oneBHKPerson)}" alt="1 BHK" class="img-fluid mb-2"/>
+                            <p class="type-label">1 BHK</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.oneBHKPerson)}" alt="2 BHK" class="img-fluid mb-2"/>
+                            <p class="type-label">2 BHK</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                        <div class="type-item">
+                            <img src="{!URLFOR($Resource.oneBHKPerson)}" alt="3 BHK" class="img-fluid mb-2"/>
+                            <p class="type-label">3 BHK</p>
+                            <button class="btn btn-custom mt-2">Selected</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Direction Facing Filter -->
+                <div class="filter-card">
+    <h5 class="header-title">Direction Facing</h5>
+    <div class="direction-btn-group d-flex flex-wrap">
+        <div class="col-6 p-1">
+            <button class="btn btn-direction w-100">East</button>
+        </div>
+        <div class="col-6 p-1">
+            <button class="btn btn-direction w-100">West</button>
+        </div>
+        <div class="col-6 p-1">
+            <button class="btn btn-direction w-100">North</button>
+        </div>
+        <div class="col-6 p-1">
+            <button class="btn btn-direction w-100">South</button>
+        </div>
+    </div>
+</div>
+            </div>
+        </div>
+    </div>
+</apex:page>

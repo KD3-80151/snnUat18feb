@@ -701,6 +701,427 @@ public class CustomerPortalControllerTest {
     }
 
     @isTest
+    static void testChecksAndInputGuards() {
+        Test.startTest();
+        System.assertEquals('failed', CustomerPortalController.checkContact('0000000000'), 'Unknown phone should fail.');
+        System.assertEquals('failed', CustomerPortalController.checkContact(null), 'Null phone should fail.');
+        System.assertEquals(0, CustomerPortalController.fetchCases(null).size(), 'Null hash code returns no cases.');
+        System.assertEquals(null, CustomerPortalController.getContactDetail(null).Id, 'Null hash code returns an empty Contact.');
+        System.assert(CustomerPortalController.createNewCase(null, new Case(Subject = 'x')).startsWith('Error'), 'Null hash code is rejected.');
+        System.assert(CustomerPortalController.createNewCase('testHashCode', null).startsWith('Error'), 'Null case is rejected.');
+        System.assert(CustomerPortalController.createNewCase('unknownHash', new Case(Subject = 'x')).startsWith('Error'), 'Unknown hash code is reported as an error.');
+        Test.stopTest();
+    }
+
+    @isTest
+    static void testConstructorLoadsPicklists() {
+        Test.startTest();
+        CustomerPortalController controller = new CustomerPortalController();
+        Test.stopTest();
+        System.assertNotEquals(null, controller.tabValues, 'Tab values should be serialized.');
+        System.assertNotEquals(null, CustomerPortalController.caseType, 'Case types should be loaded.');
+        System.assertNotEquals(null, CustomerPortalController.purposeOfBuying, 'Purpose of buying should be loaded.');
+    }
+
+    // ---------- Google Drive mock with switches for the failure paths ----------
+    private class DriveMock implements HttpCalloutMock {
+        Boolean failToken = false;
+        Boolean failFolder = false;
+        Boolean failInit = false;
+        Integer putStatus = 200;
+        public HttpResponse respond(HttpRequest request) {
+            HttpResponse res = new HttpResponse();
+            String ep = request.getEndpoint();
+            if (ep.contains('oauth2/v4/token')) {
+                res.setStatusCode(failToken ? 400 : 200);
+                res.setBody(failToken ? '{}' : '{"access_token": "mockAccessToken", "expires_in": 3600}');
+            } else if (ep.contains('drive/v3/files?fields=id')) {
+                res.setStatusCode(failFolder ? 500 : 200);
+                res.setBody('{"id": "NewFolderId"}');
+            } else if (ep.contains('uploadType=resumable')) {
+                res.setStatusCode(200);
+                if (!failInit) {
+                    res.setHeader('Location', 'https://mock-location-for-upload');
+                }
+            } else if (ep.contains('mock-location-for-upload')) {
+                res.setStatusCode(putStatus);
+                res.setBody('{"id": "TestFileId"}');
+            } else {
+                res.setStatusCode(400);
+            }
+            return res;
+        }
+    }
+
+    private static String b64() {
+        return EncodingUtil.base64Encode(Blob.valueOf('Test file content'));
+    }
+
+    private static Receipt__c getReceipt() {
+        return [SELECT Id, Opportunity__c FROM Receipt__c LIMIT 1];
+    }
+
+    // ---------- uploadDocuments ----------
+    @isTest
+    static void testUploadDocuments_FullFlowAndIdempotent() {
+        Receipt__c r = getReceipt();
+        DriveMock m = new DriveMock();
+        Test.setMock(HttpCalloutMock.class, m);
+
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse first = CustomerPortalController.uploadDocuments(r.Id, 'a.pdf', b64(), '100', 'Doc', 'application/pdf');
+        CustomerPortalController.wrapperForResponse second = CustomerPortalController.uploadDocuments(r.Id, 'a.pdf', b64(), '100', 'Doc', 'application/pdf');
+        Test.stopTest();
+
+        System.assertNotEquals(null, first, 'First upload should succeed.');
+        System.assert(first.subDocUrl.contains('TestFileId'), 'Sub document URL should point to the uploaded file.');
+        System.assertEquals(false, first.is308Response);
+        System.assertEquals(true, second.alreadyUploaded, 'Same file must not be stored twice.');
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'a.pdf'], 'Only one copy is stored.');
+        System.assertEquals(1, [SELECT COUNT() FROM Document__c WHERE Name = :CustomerPortalController.PORTAL_UPLOAD_FOLDER AND Opportunity__c = :r.Opportunity__c]);
+    }
+
+    @isTest
+    static void testUploadDocuments_ExistingPortalFolder() {
+        Receipt__c r = getReceipt();
+        insert new Document__c(Name = CustomerPortalController.PORTAL_UPLOAD_FOLDER, Opportunity__c = r.Opportunity__c, Document_Id__c = 'PortalFolderId');
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse res = CustomerPortalController.uploadDocuments(r.Id, 'b.pdf', b64(), '100', 'Doc', 'application/pdf');
+        Test.stopTest();
+
+        System.assert(res.subDocUrl.contains('TestFileId'));
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'b.pdf' AND Document__r.Document_Id__c = 'PortalFolderId']);
+    }
+
+    @isTest
+    static void testUploadDocuments_PortalFolderWithoutDriveId() {
+        Receipt__c r = getReceipt();
+        insert new Document__c(Name = CustomerPortalController.PORTAL_UPLOAD_FOLDER, Opportunity__c = r.Opportunity__c);
+        Opportunity opp = new Opportunity(Id = r.Opportunity__c, Document_Id__c = 'OppRootFolder');
+        update opp;
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse res = CustomerPortalController.uploadDocuments(r.Id, 'c.pdf', b64(), '100', 'Doc', null);
+        Test.stopTest();
+
+        System.assertNotEquals(null, res.subDocUrl);
+        Document__c folder = [SELECT Document_Id__c, Status__c FROM Document__c WHERE Name = :CustomerPortalController.PORTAL_UPLOAD_FOLDER AND Opportunity__c = :r.Opportunity__c];
+        System.assertEquals('NewFolderId', folder.Document_Id__c, 'Existing folder record is completed with the new Drive id.');
+        System.assertEquals('Uploaded', folder.Status__c);
+    }
+
+    @isTest
+    static void testUploadDocuments_FallbackToReceiptsFolder() {
+        Receipt__c r = getReceipt();
+        insert new Document__c(Name = CustomerPortalController.RECEIPTS_FOLDER, Opportunity__c = r.Opportunity__c, Document_Id__c = 'ReceiptsFolderId');
+        DriveMock m = new DriveMock();
+        m.failFolder = true;
+        Test.setMock(HttpCalloutMock.class, m);
+
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse res = CustomerPortalController.uploadDocuments(r.Id, 'd.pdf', b64(), '100', 'Doc', 'application/pdf');
+        Test.stopTest();
+
+        System.assertNotEquals(null, res.subDocUrl);
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'd.pdf' AND Document__r.Name = :CustomerPortalController.RECEIPTS_FOLDER]);
+    }
+
+    @isTest
+    static void testUploadDocuments_FailurePaths() {
+        Receipt__c r = getReceipt();
+        // Folder cannot be created and there is no Receipts folder to fall back to
+        DriveMock noFolder = new DriveMock();
+        noFolder.failFolder = true;
+        Test.setMock(HttpCalloutMock.class, noFolder);
+        Test.startTest();
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, 'e.pdf', b64(), '100', 'Doc', 'application/pdf'), 'No folder available.');
+
+        // Access token cannot be fetched
+        DriveMock noToken = new DriveMock();
+        noToken.failToken = true;
+        Test.setMock(HttpCalloutMock.class, noToken);
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, 'e.pdf', b64(), '100', 'Doc', 'application/pdf'), 'No access token.');
+
+        // Upload session is not created
+        DriveMock noSession = new DriveMock();
+        noSession.failInit = true;
+        Test.setMock(HttpCalloutMock.class, noSession);
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, 'e.pdf', b64(), '100', 'Doc', 'application/pdf'), 'No upload location.');
+        Test.stopTest();
+
+        // Missing input
+        System.assertEquals(null, CustomerPortalController.uploadDocuments('', 'e.pdf', b64(), '100', 'Doc', 'x'));
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, null, b64(), '100', 'Doc', 'x'));
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, 'e.pdf', null, '100', 'Doc', 'x'));
+        System.assertEquals(null, CustomerPortalController.uploadDocuments(r.Id, 'e.pdf', b64(), null, 'Doc', 'x'));
+        System.assertEquals(0, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'e.pdf']);
+    }
+
+    @isTest
+    static void testUploadDocuments_ResumeAndServerError() {
+        Receipt__c r = getReceipt();
+        DriveMock partial = new DriveMock();
+        partial.putStatus = 308;
+        Test.setMock(HttpCalloutMock.class, partial);
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse res308 = CustomerPortalController.uploadDocuments(r.Id, 'f.pdf', b64(), '100', 'Doc', 'application/pdf');
+
+        DriveMock err = new DriveMock();
+        err.putStatus = 500;
+        Test.setMock(HttpCalloutMock.class, err);
+        CustomerPortalController.wrapperForResponse res500 = CustomerPortalController.uploadDocuments(r.Id, 'f.pdf', b64(), '100', 'Doc', 'application/pdf');
+        Test.stopTest();
+
+        System.assertEquals(true, res308.is308Response, '308 means the upload must be resumed.');
+        System.assertEquals(null, res308.subDocUrl);
+        System.assertEquals(false, res500.is308Response);
+        System.assertEquals(null, res500.subDocUrl, 'Nothing is stored when Drive rejects the file.');
+        System.assertEquals(0, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'f.pdf']);
+    }
+
+    @isTest
+    static void testUploadDocuments_AlreadySubmittedOrApproved() {
+        Receipt__c r = getReceipt();
+        r.TDS_Approval_Status__c = 'Sent';
+        update r;
+        Test.startTest();
+        CustomerPortalController.wrapperForResponse sent = CustomerPortalController.uploadDocuments(r.Id, 'g.pdf', b64(), '100', 'Doc', 'x');
+        r.TDS_Approval_Status__c = 'Approved';
+        update r;
+        CustomerPortalController.wrapperForResponse approved = CustomerPortalController.uploadDocuments(r.Id, 'g.pdf', b64(), '100', 'Doc', 'x');
+        Test.stopTest();
+
+        System.assert(sent.errorMessage.contains('pending approval'));
+        System.assert(approved.errorMessage.contains('already been approved'));
+    }
+
+    // ---------- uploadTdsChallan ----------
+    private static Opportunity getOpp() {
+        return [SELECT Id, AccountId FROM Opportunity LIMIT 1];
+    }
+
+    @isTest
+    static void testUploadTdsChallan_Validation() {
+        Opportunity opp = getOpp();
+        Account other = new Account(Name = 'otherAcc');
+        insert other;
+        Opportunity otherOpp = new Opportunity(Name = 'otherOpp', AccountId = other.Id, StageName = 'New', CloseDate = System.today());
+        insert otherOpp;
+
+        Test.startTest();
+        CustomerPortalController.TdsChallanResult r;
+        r = CustomerPortalController.uploadTdsChallan('', opp.Id, 'a.pdf', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('session has expired'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, '', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('select the TDS Challan'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'a.pdf', '', 'application/pdf');
+        System.assert(!r.success && r.message.contains('select the TDS Challan'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'a.exe', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('PDF, JPG or PNG'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'noextension', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('PDF, JPG or PNG'));
+        r = CustomerPortalController.uploadTdsChallan('unknownHash', opp.Id, 'a.pdf', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('session has expired'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', 'not-an-id', 'a.pdf', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('booking could not be found'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', null, 'a.pdf', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('booking could not be found'));
+        r = CustomerPortalController.uploadTdsChallan('testHashCode', otherOpp.Id, 'a.pdf', b64(), 'application/pdf');
+        System.assert(!r.success && r.message.contains('booking could not be found'), 'Bookings of other customers are refused.');
+        Test.stopTest();
+
+        System.assertEquals(0, [SELECT COUNT() FROM Sub_Document__c WHERE Document__r.Name = :CustomerPortalController.TDS_CHALLAN_FOLDER]);
+    }
+
+    @isTest
+    static void testUploadTdsChallan_SuccessAndRepeat() {
+        Opportunity opp = getOpp();
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.TdsChallanResult first = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, '  Challan.PDF ', b64(), 'application/pdf');
+        CustomerPortalController.TdsChallanResult repeat = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, '  Challan.PDF ', b64(), 'application/pdf');
+        Test.stopTest();
+
+        System.assert(first.success, first.message);
+        System.assertEquals(false, first.alreadyUploaded);
+        System.assertEquals('Challan.PDF', first.fileName);
+        System.assert(repeat.success && repeat.alreadyUploaded, 'A repeated click must not store the file again.');
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'Challan.PDF' AND Document__r.Name = :CustomerPortalController.TDS_CHALLAN_FOLDER]);
+        System.assertEquals(1, CustomerPortalController.tdsChallanEventsPublished, 'Owner is notified exactly once.');
+    }
+
+    @isTest
+    static void testUploadTdsChallan_ExistingFolders() {
+        Opportunity opp = getOpp();
+        opp.Document_Id__c = 'OppRootFolder';
+        update opp;
+        // Folder with a Drive id: reused as is
+        Document__c folder = new Document__c(Name = CustomerPortalController.TDS_CHALLAN_FOLDER, Opportunity__c = opp.Id, Document_Id__c = 'TdsFolderId');
+        insert folder;
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.TdsChallanResult r1 = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'one.jpg', b64(), null);
+        Test.stopTest();
+        System.assert(r1.success, r1.message);
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Document__c = :folder.Id]);
+        System.assertEquals('TdsFolderId', [SELECT Document_Id__c FROM Document__c WHERE Id = :folder.Id].Document_Id__c);
+    }
+
+    @isTest
+    static void testUploadTdsChallan_FolderRecordWithoutDriveId() {
+        Opportunity opp = getOpp();
+        Document__c folder = new Document__c(Name = CustomerPortalController.TDS_CHALLAN_FOLDER, Opportunity__c = opp.Id);
+        insert folder;
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.TdsChallanResult r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'two.png', b64(), 'image/png');
+        Test.stopTest();
+
+        System.assert(r.success, r.message);
+        System.assertEquals('NewFolderId', [SELECT Document_Id__c FROM Document__c WHERE Id = :folder.Id].Document_Id__c);
+        System.assertEquals(1, [SELECT COUNT() FROM Sub_Document__c WHERE Document__c = :folder.Id]);
+    }
+
+    @isTest
+    static void testUploadTdsChallan_RootFolderLookup() {
+        Opportunity opp = getOpp();
+        insert new Document__c(Name = 'Root Folder', Opportunity__c = opp.Id, Document_Id__c = 'RootFolderId');
+        Test.setMock(HttpCalloutMock.class, new DriveMock());
+
+        Test.startTest();
+        CustomerPortalController.TdsChallanResult r = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'root.pdf', b64(), 'application/pdf');
+        Test.stopTest();
+        System.assert(r.success, r.message);
+    }
+
+    @isTest
+    static void testUploadTdsChallan_DriveFailures() {
+        Opportunity opp = getOpp();
+        Test.startTest();
+        DriveMock noToken = new DriveMock();
+        noToken.failToken = true;
+        Test.setMock(HttpCalloutMock.class, noToken);
+        CustomerPortalController.TdsChallanResult r1 = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'x.pdf', b64(), 'application/pdf');
+
+        DriveMock noFolder = new DriveMock();
+        noFolder.failFolder = true;
+        Test.setMock(HttpCalloutMock.class, noFolder);
+        CustomerPortalController.TdsChallanResult r2 = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'x.pdf', b64(), 'application/pdf');
+
+        DriveMock noSession = new DriveMock();
+        noSession.failInit = true;
+        Test.setMock(HttpCalloutMock.class, noSession);
+        CustomerPortalController.TdsChallanResult r3 = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'x.pdf', b64(), 'application/pdf');
+
+        DriveMock badPut = new DriveMock();
+        badPut.putStatus = 500;
+        Test.setMock(HttpCalloutMock.class, badPut);
+        CustomerPortalController.TdsChallanResult r4 = CustomerPortalController.uploadTdsChallan('testHashCode', opp.Id, 'x.pdf', b64(), 'application/pdf');
+        Test.stopTest();
+
+        for (CustomerPortalController.TdsChallanResult r : new List<CustomerPortalController.TdsChallanResult>{ r1, r2, r3, r4 }) {
+            System.assertEquals(false, r.success);
+            System.assert(r.message.contains('could not be uploaded'), r.message);
+        }
+        System.assertEquals(0, [SELECT COUNT() FROM Sub_Document__c WHERE Name = 'x.pdf']);
+        System.assertEquals(0, CustomerPortalController.tdsChallanEventsPublished);
+    }
+
+    // ---------- Invoice details with receipts and TDS challans ----------
+    @isTest
+    static void testGetInvoiceDetails_WithTaxInvoiceAndChallans() {
+        Opportunity opp = getOpp();
+        Receipt__c r = getReceipt();
+        r.Type__c = CustomerPortalController.RECEIPT_TYPE_TAX_INVOICE;
+        update r;
+        Document__c folder = new Document__c(Name = CustomerPortalController.TDS_CHALLAN_FOLDER, Opportunity__c = opp.Id, Document_Id__c = 'f');
+        insert folder;
+        insert new Sub_Document__c(Name = 'challan.pdf', File_URL__c = 'https://example.com/c', Document__c = folder.Id);
+
+        Test.startTest();
+        CustomerPortalController.InvoiceWrapper w = CustomerPortalController.getInvoiceDetails('testHashCode');
+        CustomerPortalController.InvoiceWrapper blank = CustomerPortalController.getInvoiceDetails('');
+        CustomerPortalController.InvoiceWrapper unknown = CustomerPortalController.getInvoiceDetails('unknownHash');
+        Test.stopTest();
+
+        System.assertEquals(1, w.oppList.size());
+        System.assertEquals(1, w.oppList[0].Receipts__r.size(), 'Tax Invoice receipt is listed.');
+        System.assertEquals(1, w.oppIdXTdsChallans.get(opp.Id).size(), 'Uploaded challan is listed.');
+        System.assertEquals(0, blank.oppList.size());
+        System.assertEquals(0, unknown.oppList.size());
+        System.assert(unknown.oppIdXTdsChallans.isEmpty());
+    }
+
+    // ---------- Referral leads ----------
+    @isTest
+    static void testCreateReferralLead_AndGetAllData() {
+        Test.startTest();
+        System.assertEquals('No hashCode  found.', CustomerPortalController.CreateReferralLead(new Lead(LastName = 'Ref'), null));
+        System.assert(CustomerPortalController.CreateReferralLead(new Lead(LastName = 'Ref'), 'unknownHash').startsWith('Error'), 'Unknown hash code is an error.');
+        String result = CustomerPortalController.CreateReferralLead(new Lead(LastName = 'RefLead', Phone = '9999999999'), 'testHashCode');
+        Test.stopTest();
+
+        System.assertEquals('SUCCESS', result);
+        Lead l = [SELECT Company, Lead_Type__c, LeadSource, Referred_By__c, Referred_By_Name__c FROM Lead WHERE LastName = 'RefLead'];
+        System.assertEquals('RefLead', l.Company);
+        System.assertEquals('Referral', l.Lead_Type__c);
+        System.assertEquals('Employee Referral', l.LeadSource);
+        System.assertEquals(getOpp().AccountId, l.Referred_By__c);
+
+        CustomerPortalController.referralWrapper data = CustomerPortalController.getAllData('testHashCode');
+        System.assertEquals(1, data.projectList.size());
+        System.assertEquals(1, data.leadList.size(), 'The referred lead is returned for the customer.');
+
+        CustomerPortalController.referralWrapper noHash = CustomerPortalController.getAllData(null);
+        System.assertEquals(1, noHash.projectList.size());
+        System.assertEquals(null, noHash.leadList);
+        System.assertEquals(null, CustomerPortalController.getAllData('unknownHash'), 'Unknown hash code is handled.');
+    }
+
+    // ---------- CRM details ----------
+    @isTest
+    static void testGetCRMDetails() {
+        Opportunity opp = getOpp();
+        opp.Sales_Team_Member__c = UserInfo.getUserId();
+        update opp;
+
+        Account noOppAcc = new Account(Name = 'noOppAcc');
+        insert noOppAcc;
+        insert new Contact(LastName = 'NoOpp', AccountId = noOppAcc.Id, Login_Hash_Code__c = 'noOppHash');
+        insert new Contact(LastName = 'NoAcc', Login_Hash_Code__c = 'noAccHash');
+
+        Test.startTest();
+        CustomerPortalController.crmWrapper found = CustomerPortalController.getCRMDetails('testHashCode');
+        CustomerPortalController.crmWrapper noOpp = CustomerPortalController.getCRMDetails('noOppHash');
+        CustomerPortalController.crmWrapper noAcc = CustomerPortalController.getCRMDetails('noAccHash');
+        CustomerPortalController.crmWrapper unknown = CustomerPortalController.getCRMDetails('unknownHash');
+        Test.stopTest();
+
+        System.assertEquals(UserInfo.getName(), found.crmName, 'Sales team member of the latest booking is returned.');
+        System.assertEquals(null, noOpp.crmName);
+        System.assertEquals(null, noAcc.crmName);
+        System.assertNotEquals(null, unknown, 'Unknown hash code returns an empty wrapper.');
+        System.assertEquals(null, unknown.crmName);
+    }
+
+    // ---------- Misc data lookups ----------
+    @isTest
+    static void testFetchPaymentSchedulesAndProjectsWithoutData() {
+        Test.startTest();
+        List<Payment_Schedule__c> none = CustomerPortalController.fetchPaymentSchedules(getOpp().Id);
+        List<Opportunity> bookings = CustomerPortalController.fetchBookingData(null);
+        Test.stopTest();
+        System.assertEquals(1, none.size());
+        System.assertEquals(null, bookings, 'Null hash code returns null.');
+    }
+
+    @isTest
     static void testUpdateVisit_NullVisit() {
         Test.startTest();
         String result = CustomerPortalController.updateVisit(null);
@@ -712,6 +1133,9 @@ public class CustomerPortalControllerTest {
         CustomerPortalController.testCover05();
          CustomerPortalController.testCover06();
          CustomerPortalController.testCover07();
+        CustomerPortalController.testCover08();
+        CustomerPortalController.testCover09();
+        CustomerPortalController.testCover10();
         
         Test.stopTest();
 

@@ -24,6 +24,7 @@ public without sharing class GenerateDebitNoteController {
                        Name,
                        Receipt_Date__c, Total_Credit_Debit_Gst__c,
                        Amount__c,
+                       Type__c,
                        Payment_Schedule__c,
                        Payment_Schedule__r.Name,
                        Description__c,
@@ -32,6 +33,10 @@ public without sharing class GenerateDebitNoteController {
                        Opportunity__r.Account.Salutation__c,
                        Opportunity__r.Account.Name,
                        Opportunity__r.Account.Permanent_Address__PostalCode__s,
+                       Opportunity__r.Account.Permanent_Address__Street__s,
+                       Opportunity__r.Account.Permanent_Address__City__s,
+                       Opportunity__r.Account.Permanent_Address__StateCode__s,
+                       Opportunity__r.Account.Permanent_Address__CountryCode__s,
                        Opportunity__r.Project__r.Name,
                        Opportunity__r.Unit__r.Unit_Name__c,
                        Opportunity__r.Unit__r.Floor__r.Blocks__r.Name
@@ -116,6 +121,22 @@ public without sharing class GenerateDebitNoteController {
                     ? receiptRecord[0].Opportunity__r.Account.Permanent_Address__PostalCode__s
                     : ''
             );
+            // Permanent address without pincode
+            List<String> addressParts = new List<String>();
+            if (receiptRecord[0].Opportunity__r != null && receiptRecord[0].Opportunity__r.Account != null) {
+                Account acc = receiptRecord[0].Opportunity__r.Account;
+                for (String part : new List<String>{
+                    acc.Permanent_Address__Street__s,
+                    acc.Permanent_Address__City__s,
+                    acc.Permanent_Address__StateCode__s,
+                    acc.Permanent_Address__CountryCode__s
+                }) {
+                    if (String.isNotBlank(part)) {
+                        addressParts.add(part.replaceAll('[\\r\\n]+', ', '));
+                    }
+                }
+            }
+            templateVariables.put('permanentAddress', String.join(addressParts, ', '));
             templateVariables.put(
                 'unitName',
                 receiptRecord[0].Opportunity__r != null && receiptRecord[0].Opportunity__r.Unit__r != null
@@ -148,9 +169,23 @@ public without sharing class GenerateDebitNoteController {
                 'createdBy',
                 receiptRecord[0].CreatedBy != null ? receiptRecord[0].CreatedBy.Name : ''
             );
+
+            templateVariables.put(
+                'receiptType',
+                receiptRecord[0].Type__c != null ? receiptRecord[0].Type__c : ''
+            );
+            
             templateVariables.put(
                 'decription',
                 receiptRecord[0].Description__c != null ? receiptRecord[0].Description__c : ''
+            );
+
+            // Footer: "Report generated in Salesforce on ((TodayDate)) at ((exactTime)) by ((currentUser))"
+            templateVariables.put('TodayDate', now.format('dd MMM yyyy'));
+            templateVariables.put('exactTime', now.format('hh:mm:ss'));
+            templateVariables.put(
+                'currentUser',
+                receiptRecord[0].CreatedBy != null ? receiptRecord[0].CreatedBy.Name : ''
             );
 
             templateWrapper.put('template_values', templateVariables);

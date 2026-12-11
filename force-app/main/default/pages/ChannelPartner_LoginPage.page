@@ -663,7 +663,7 @@
                                 // $("#submitApproval").show();
                             } else {
                                 // Account exists, proceed to OTP verification
-                                if(result.acc.Approval_Status__c && result.acc.Approval_Status__c == 'Pending'){
+                                if(result.acc.Approval_Status__c && result.acc.Approval_Status__c != 'Approved'){
                                     var sitePrefix1 = window.location.href.includes('/apex') ? '/apex' : '/ChannelPartnerPortal';
                                     var underApprovalUrl = window.location.origin + sitePrefix1 + '/ChannelPartner_ApprovalPage';
                                     window.location.href = underApprovalUrl;
@@ -919,30 +919,52 @@
                     $scope.newAcc.Phone = $scope.phoneNumber;
                     ChannelPartner_Controller.submitAcc($scope.newAcc,function(result,event){
                         debugger;
-                        if(event && result.length <= 18){
+                        // A successful insert returns the 15/18 char Account Id, anything else is an error message
+                        if(event.status && result && /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(result)){
                             $scope.accId = result;
-                            setTimeout(() => {
-                                $scope.uploadDoc('PAN')
-                                .then(() => $scope.uploadDoc('RERA Certificate'))
-                                .then(() => {
-                                    var MSMEfile = document.getElementById("msmeCerti").files[0];
-                                    if (MSMEfile) {
-                                        return $scope.uploadDoc('MSME Certificate');
-                                    }
-                                })
-                                .then(() => $scope.uploadDoc('Cancelled Cheque'))
-                                .then(() => $scope.submitAccApproval($scope.accId))
-                                .then(() => $scope.verifyOtp())
-                                .then(resolve)
-                                .catch(reject);
-                            }, 1000);
-                            resolve(result);
+                            var failedUploads = [];
+                            var uploadSafely = function(type){
+                                return $scope.uploadDoc(type).catch(function(err){
+                                    console.log('Upload failed for ' + type + ' ---> ' + err);
+                                    failedUploads.push(type);
+                                });
+                            };
+                            // 1. Fire the approval first so it never depends on the Google Drive uploads
+                            $scope.submitAccApproval($scope.accId)
+                            // 2. Upload documents (folders are created asynchronously, uploadDoc waits for them)
+                            .then(() => uploadSafely('PAN'))
+                            .then(() => uploadSafely('RERA Certificate'))
+                            .then(() => {
+                                if (document.getElementById("msmeCerti").files[0]) {
+                                    return uploadSafely('MSME Certificate');
+                                }
+                            })
+                            .then(() => uploadSafely('Cheque')) // must match Document_category__c name 'Cheque'
+                            .then(() => {
+                                $scope.showSpinner = false;
+                                $scope.$applyAsync();
+                                if(failedUploads.length > 0){
+                                    swal('Info', 'Your request has been submitted for approval, but these documents could not be uploaded: ' + failedUploads.join(', ') + '. Please share them with the SNN team.', 'info');
+                                }
+                                // Account is now Pending -> verifyOtp redirects to the approval page
+                                $scope.verifyOtp();
+                                resolve(result);
+                            })
+                            .catch(function(err){
+                                $scope.showSpinner = false;
+                                $scope.$applyAsync();
+                                swal('Error', 'Your details were saved but approval could not be submitted: ' + err, 'error');
+                                reject(err);
+                            });
                         }else{
-                            console.log('Error creating account');
-                            reject('event.result');
+                            console.log('Error creating account ---> ' + (result || event.message));
+                            $scope.showSpinner = false;
+                            $scope.$applyAsync();
+                            swal('Error', 'Could not create account: ' + (result || event.message), 'error');
+                            reject(result || event.message);
                         }
                     });
-                    $scope.$apply();
+                    $scope.$applyAsync();
                 });
             }
 
@@ -956,33 +978,39 @@
                     }else if(type == 'RERA Certificate'){
                         file = document.getElementById("rearCerti").files[0];
                     }
-                    else if(type == 'Cancelled Cheque'){
+                    else if(type == 'Cheque'){
                         file = document.getElementById("canCheque").files[0];
                     }
-                    fileName = file.name;
                     debugger;
-                    attachmentName = file.name;
+                    var attachmentName = file.name;
                     var fileReader = new FileReader();
                     fileReader.onloadend = function (e) {
-                        attachment = window.btoa(this.result);  // Base 64 encode the file before sending it
-                        positionIndex = 0;
-                        fileSize = attachment.length;
-                        attachmentBody = attachment.substring(positionIndex);
+                        var attachment = window.btoa(this.result);  // Base 64 encode the file before sending it
+                        var fileSize = attachment.length;
+                        var attachmentBody = attachment;
                         // $scope.showSpinnereditProf = false;
                         debugger;
                         if (fileSize < maxStringSize) {
-                            // Call the function to upload the attachment
-                            ChannelPartner_Controller.uploadDocuments($scope.accId, attachmentName, attachmentBody, fileSize, type, file.type, function(result, event){
-                                debugger;
-                                if(event.status && result && result.subDocUrl){
-                                    $scope.fileURL = result.subDocUrl;
-                                    resolve('Success uploading' + type);
-                                }else{
-                                    console.log('Error while uploading ' + type + ' ---> ' + JSON.stringify(event));
-                                    reject(result);
-                                }
-                                $scope.$apply();
-                            });
+                            // The Drive folder for this document is created asynchronously after the account
+                            // is inserted, so keep retrying while the server says it is not ready yet.
+                            var maxAttempts = 24;      // 24 x 5s = up to 2 minutes
+                            var retryDelayMs = 5000;
+                            var attemptUpload = function(attempt){
+                                ChannelPartner_Controller.uploadDocuments($scope.accId, attachmentName, attachmentBody, fileSize, type, file.type, function(result, event){
+                                    debugger;
+                                    if(event.status && result && result.subDocUrl){
+                                        $scope.fileURL = result.subDocUrl;
+                                        resolve('Success uploading' + type);
+                                    }else if(event.status && result && result.errorMessage == 'FOLDER_NOT_READY' && attempt < maxAttempts){
+                                        setTimeout(function(){ attemptUpload(attempt + 1); }, retryDelayMs);
+                                    }else{
+                                        var err = (result && result.errorMessage) ? result.errorMessage : event.message;
+                                        console.log('Error while uploading ' + type + ' ---> ' + err);
+                                        reject(err);
+                                    }
+                                }, {escape: false, timeout: 120000});
+                            };
+                            attemptUpload(1);
                         } else {
                             swal("info", "Base 64 Encoded file is too large. Maximum size is " + maxStringSize + " your file is " + fileSize + ".", "info");
                             return reject('File too large');
@@ -1007,10 +1035,11 @@
                 return new Promise(function (resolve, reject) {
                     debugger;
                     ChannelPartner_Controller.submitApproval($scope.accId, function(result, event){
-                        if(event.status && result.includes('success')){
+                        if(event.status && result && result.includes('success')){
                             resolve(result);
                         }else{
-                            reject(result);
+                            console.log('Approval submission failed ---> ' + (result || event.message));
+                            reject(result || event.message);
                         }
                     })
                 })

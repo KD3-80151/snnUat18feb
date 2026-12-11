@@ -744,19 +744,24 @@ public static List<Project__c> getAllProjectsWithImages(){
 
     @RemoteAction
     public static String submitApproval(String accId){
-        Approval.ProcessSubmitRequest req = new Approval.ProcessSubmitRequest();
-        // req.setComments('Submitting new Account record for approval.');
-        req.setObjectId(accId);
-        String submitter = System.label.Guest_User_approval_submitter; // Id of the user that will fire the approval on behalf of the guest user. 
-        req.setProcessDefinitionNameOrId('Account_Approval_Process');
-        req.setSubmitterId(submitter);
-        Approval.ProcessResult result = Approval.process(req);
-        if (result.isSuccess()) {
-            System.debug('Approval request submitted successfully.');
-            return 'Approval request submitted successfully for Account ID: ' + accId;
-        } else {
-            System.debug('Approval request submission failed.');
-            return 'Approval request submission failed for Account ID: ' + accId;
+        try{
+            Approval.ProcessSubmitRequest req = new Approval.ProcessSubmitRequest();
+            // req.setComments('Submitting new Account record for approval.');
+            req.setObjectId(accId);
+            String submitter = System.label.Guest_User_approval_submitter; // Id of the user that will fire the approval on behalf of the guest user.
+            req.setProcessDefinitionNameOrId('Account_Approval_Process');
+            req.setSubmitterId(submitter);
+            Approval.ProcessResult result = Approval.process(req);
+            if (result.isSuccess()) {
+                System.debug('Approval request submitted successfully.');
+                return 'Approval request submitted successfully for Account ID: ' + accId;
+            } else {
+                System.debug('Approval request submission failed: ' + result.getErrors());
+                return 'Approval request submission failed for Account ID: ' + accId;
+            }
+        }catch(Exception e){
+            System.debug('Approval submission error: ' + e.getMessage() + ' at Line ' + e.getLineNumber());
+            return 'Approval request submission failed: ' + e.getMessage();
         }
     }
 
@@ -765,6 +770,16 @@ public static List<Project__c> getAllProjectsWithImages(){
         try{
             if(acc != null){
                 acc.RecordTypeId = channelPartnerRecTypeId;
+                // Account_Approval_Process only allows the record OWNER to submit, so the account must be
+                // owned by the same user that submits the approval on behalf of the guest user.
+                String submitter = System.label.Guest_User_approval_submitter;
+                if(String.isNotBlank(submitter)){
+                    try{
+                        acc.OwnerId = Id.valueOf(submitter.trim());
+                    }catch(Exception idEx){
+                        System.debug('Guest_User_approval_submitter label is not a valid User Id: ' + submitter);
+                    }
+                }
                 insert acc;
                 return acc.Id;
             }else{
@@ -780,18 +795,43 @@ public static List<Project__c> getAllProjectsWithImages(){
         public String locationValue{get;set;}
         public String rangeValue{get;set;}
         public String subDocUrl{get;set;}
+        public String errorMessage{get;set;}
+    }
+
+    // Folder for the document is created asynchronously (TriggerOnAccount -> QueueableCreateFolderGDrive),
+    // so the page retries the upload while this is returned.
+    public static final String FOLDER_NOT_READY = 'FOLDER_NOT_READY';
+
+    private static wrapperForResponse errorResponse(String msg){
+        wrapperForResponse wrp = new wrapperForResponse();
+        wrp.errorMessage = msg;
+        return wrp;
     }
 
     @RemoteAction
     public static wrapperForResponse uploadDocuments(String accId, String fileName, String fileData, String totalFileSize, String documentName, String fileType){
         try{
             System.debug('totalFileSize ===> ' + totalFileSize);
+            system.debug('fileName ===> ' + fileName);
+            system.debug('documentName ===> ' + documentName);
+            system.debug('accId ===> ' + accId);
             if(fileData != null && accId != null && totalFileSize != null){
                 Blob blobData = EncodingUtil.base64Decode(fileData);
                 Integer totalFileSizeBlob = blobData.size();
                 String contentRange = 'bytes 0-' + (totalFileSizeBlob-1) + '/' + (totalFileSizeBlob);
                 System.debug('contentRange ===> ' + contentRange);
                 List<Document__c> docList = [SELECT Id,Name,Document_Id__c,Account__c,Account__r.Document_Id__c from Document__c where Name =: documentName AND Account__c =: accId LIMIT 1];
+                if(docList.isEmpty()){
+                    Integer otherDocs = [SELECT COUNT() FROM Document__c WHERE Account__c =: accId];
+                    if(otherDocs > 0){
+                        // Folders exist for this account but none with this name -> will never become ready
+                        return errorResponse('No document folder named "' + documentName + '" for this account.');
+                    }
+                }
+                if(docList.isEmpty() || String.isBlank(docList[0].Document_Id__c)){
+                    // Document record / Google Drive folder not created yet by the queueable chain.
+                    return errorResponse(FOLDER_NOT_READY);
+                }
                 if(!docList.isEmpty()){
                     // GoogleDriveAPI.wrapperForResponse result = GoogleDriveAPI.uploadFileToGoogleDrive(fileName,'application/pdf',docList[0].Document_Id__c,fileData,contentRange,docList[0].Id);
                     try{
@@ -883,25 +923,30 @@ public static List<Project__c> getAllProjectsWithImages(){
                                     wrp.is308Response = is308Response;
                                     wrp.rangeValue = range;
                                     wrp.subDocUrl = subDocUrl;
+                                    if(String.isBlank(subDocUrl)){
+                                        wrp.errorMessage = 'Google Drive upload failed with status ' + response.getStatusCode();
+                                    }
                                     system.debug('wrp ===> ' + wrp);
-                                    
+
                                     return wrp;
                                 }
+                                return errorResponse('Google Drive did not return an upload location.');
                             }
+                            return errorResponse('Could not get Google Drive access token.');
                         }
-                        return null;
+                        return errorResponse('File name or data missing.');
                     }catch(Exception e){
                         system.debug('Error ==> ' + e.getMessage());
                         system.debug('Error in line ==> ' + e.getLineNumber());
-                        return null;
+                        return errorResponse(e.getMessage());
                     }
                 }
             }
-            return null;
+            return errorResponse('Account Id or file data missing.');
         }catch(Exception e){
             system.debug('Error ==> ' + e.getMessage());
             system.debug('Error in line ==> ' + e.getLineNumber());
-            return null;
+            return errorResponse(e.getMessage());
         }
     }
 
